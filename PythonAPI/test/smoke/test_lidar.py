@@ -4,17 +4,16 @@
 # This work is licensed under the terms of the MIT license.
 # For a copy, see <https://opensource.org/licenses/MIT>.
 
-from . import SyncSmokeTest
-from . import SmokeTest
-
-import carla
-import time
 import math
-import numpy as np
+import time
 from contextlib import ExitStack
 from enum import Enum
-from queue import Queue
-from queue import Empty
+from queue import Empty, Queue
+
+import carla
+import numpy as np
+
+from . import SmokeTest, SyncSmokeTest
 
 def wait_for_frame(test, data_queue, frame, timeout=10.0):
     """Returns the queued (frame, ...) entry for the given frame, failing the test on a timeout."""
@@ -174,6 +173,18 @@ class TestSyncLidar(SyncSmokeTest):
         # Blueprint copies returned by the library keep the default profile.
         self.assertEqual(library.find(bp.id).get_attribute('range').as_float(), 200.0)
 
+    def test_fmcw_rejects_unknown_sampling_basis(self):
+        """An invalid basis must leave the previous sampling mode intact."""
+        bp = self.world.get_blueprint_library().find('sensor.lidar.fmcw')
+        for profile in ('aeva', 'fr60'):
+            bp.set_attribute('scan_profile', profile)
+            bp.set_attribute('sampling_basis', 'angular_spacing')
+            for invalid in ('angular_spcing', 'ANGULAR_SPACING', ''):
+                with self.subTest(profile=profile, invalid=invalid):
+                    with self.assertRaises(ValueError):
+                        bp.set_attribute('sampling_basis', invalid)
+                    self.assertEqual(bp.get_attribute('sampling_basis').as_str(), 'angular_spacing')
+
     def test_fr60_sampling_grid_and_cadence(self):
         """Check the manual-based layouts and 10 Hz timing in the emitted packets."""
         bp = self.world.get_blueprint_library().find('sensor.lidar.fmcw')
@@ -238,22 +249,26 @@ class TestSyncLidar(SyncSmokeTest):
             cases = [(0.05, None, False), (0.2, None, True), (59.0, None, True),
                      (61.0, None, False), (61.0, 70, True)]
             for distance, range_override, expected in cases:
-                with self.subTest(distance=distance, range_override=range_override), ExitStack() as sensor_stack:
+                with self.subTest(distance=distance, range_override=range_override):
                     if range_override is not None:
                         bp.set_attribute('range', str(range_override))
                     pose = carla.Transform(carla.Location(x=face_x - distance, z=wall_pose.location.z))
-                    sensor = self.world.spawn_actor(bp, pose)
-                    sensor_stack.callback(sensor.destroy)
-                    packets = Queue()
-                    sensor.listen(lambda data: packets.put((data.frame, data)))
-                    sensor_stack.callback(sensor.stop)
-                    _, packet = wait_for_frame(self, packets, self.world.tick())
-                    # Row 20, column 400, is within one degree of straight ahead.
-                    ray = packet[20 * 800 + 400]
+                    ray = self._read_fr60_central_ray(bp, pose)
                     self.assertEqual(ray.valid, expected)
                     if expected:
                         self.assertEqual(ray.object_idx, wall.id)
                         self.assertAlmostEqual(ray.range, distance, delta=0.02)
+
+    def _read_fr60_central_ray(self, bp, pose):
+        with ExitStack() as stack:
+            sensor = self.world.spawn_actor(bp, pose)
+            stack.callback(sensor.destroy)
+            packets = Queue()
+            sensor.listen(lambda data: packets.put((data.frame, data)))
+            stack.callback(sensor.stop)
+            _, packet = wait_for_frame(self, packets, self.world.tick())
+            # Row 20, column 400 is within one degree of straight ahead.
+            return packet[20 * 800 + 400]
 
     def test_lidar_point_count(self):
         print("TestSyncLidar.test_lidar_point_count")

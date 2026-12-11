@@ -53,10 +53,11 @@ def make_scene(world, stack):
     wall_pose = carla.Transform(origin + carla.Location(x=28.5, z=1.8))
     wall = world.spawn_actor(wall_bp, wall_pose)
     stack.callback(wall.destroy)
-    return origin, ego, mount, wall, wall_pose.location.x - wall.bounding_box.extent.x
+    return ego, mount, wall, wall_pose.location.x - wall.bounding_box.extent.x
 
 
 def next_frame(queue, frame):
+    """Wait for the requested frame and discard earlier packets."""
     deadline = time.monotonic() + 15.0
     while True:
         try:
@@ -70,6 +71,7 @@ def next_frame(queue, frame):
 
 
 def listen(sensor, stack):
+    """Queue sensor packets and wait for callback release during teardown."""
     queue = Queue()
     callback = queue.put
     released = Event()
@@ -87,6 +89,7 @@ def listen(sensor, stack):
 
 
 def check_wall(packet, wall_id, sensor_speed, wall_distance, compensate):
+    """Check the range and signed velocity of near-axis wall returns."""
     points = np.frombuffer(packet.raw_data, dtype=POINT)
     if len(points) != len(packet):
         raise RuntimeError('FMCW packet length disagrees with its 39-byte point layout')
@@ -116,7 +119,47 @@ def check_wall(packet, wall_id, sensor_speed, wall_distance, compensate):
     return hits['point_idx'], hits['beam_idx']
 
 
+def spawn_sensor_queue(world, ego, mount, stack, compensate):
+    """Mount one noiseless sensor with the chosen Doppler compensation mode."""
+    bp = world.get_blueprint_library().find('sensor.lidar.fmcw')
+    for name, value in [('range', '50'), ('noise_stddev', '0'),
+                        ('dropoff_general_rate', '0'), ('dropoff_zero_intensity', '0'),
+                        ('motion_compensate', str(compensate).lower())]:
+        bp.set_attribute(name, value)
+    sensor = world.spawn_actor(bp, mount, attach_to=ego)
+    stack.callback(sensor.destroy)
+    return listen(sensor, stack)
+
+
+def check_motion(world, ego, queues, wall_id, wall_x_from_mount):
+    """Advance the vehicle five steps and compare both sensors on each frame."""
+    frame = world.tick()
+    for queue in queues:
+        next_frame(queue, frame)
+    origin = world.get_snapshot().find(ego.id).get_transform().location
+    previous_x = origin.x
+    for step in range(1, 6):
+        ego.set_transform(carla.Transform(origin + carla.Location(x=step * SPEED * DT)))
+        frame = world.tick()
+        snapshot = world.get_snapshot()
+        current_x = snapshot.find(ego.id).get_transform().location.x
+        speed = (current_x - previous_x) / snapshot.timestamp.delta_seconds
+        previous_x = current_x
+        if snapshot.frame != frame or abs(speed - SPEED) > TOLERANCE:
+            raise RuntimeError(f'Unexpected ego motion in frame {frame}: {speed:.3f} m/s')
+        compare_wall_samples(queues, frame, wall_id, speed, wall_x_from_mount - current_x)
+
+
+def compare_wall_samples(queues, frame, wall_id, speed, distance):
+    """Require both sensors to hit the same wall samples on this frame."""
+    relative = check_wall(next_frame(queues[0], frame), wall_id, speed, distance, False)
+    compensated = check_wall(next_frame(queues[1], frame), wall_id, speed, distance, True)
+    if not np.array_equal(relative, compensated):
+        raise RuntimeError(f'The two sensors hit different wall samples in frame {frame}')
+
+
 def run(client):
+    """Run the wall experiment in synchronous mode and restore world settings."""
     world = client.get_world()
     library = world.get_blueprint_library()
     if not library.filter('sensor.lidar.fmcw') or not hasattr(carla, 'FMCWLidarMeasurement'):
@@ -129,46 +172,18 @@ def run(client):
         settings.fixed_delta_seconds = DT
         stack.callback(world.apply_settings, original)
         world.apply_settings(settings)
-        origin, ego, mount, wall, wall_face_x = make_scene(world, stack)
+        ego, mount, wall, wall_face_x = make_scene(world, stack)
         print(f'server={client.get_server_version()} client={client.get_client_version()} '
               f'map={world.get_map().name} ego_id={ego.id} wall_id={wall.id} '
               f'dt={DT} s, speeds and errors in m/s')
-        queues = []
-        for compensate in (False, True):
-            bp = library.find('sensor.lidar.fmcw')
-            for name, value in [('range', '50'), ('noise_stddev', '0'),
-                                ('dropoff_general_rate', '0'), ('dropoff_zero_intensity', '0'),
-                                ('motion_compensate', str(compensate).lower())]:
-                bp.set_attribute(name, value)
-            sensor = world.spawn_actor(bp, mount, attach_to=ego)
-            stack.callback(sensor.destroy)
-            queues.append(listen(sensor, stack))
-
-        frame = world.tick()
-        for queue in queues:
-            next_frame(queue, frame)
-        snapshot = world.get_snapshot()
-        prev = snapshot.find(ego.id).get_transform().location
-        for step in range(1, 6):
-            position = origin + carla.Location(x=step * SPEED * DT)
-            ego.set_transform(carla.Transform(position))
-            frame = world.tick()
-            snapshot = world.get_snapshot()
-            current = snapshot.find(ego.id).get_transform().location
-            wall_distance = wall_face_x - (current.x + mount.location.x)
-            speed = (current.x - prev.x) / snapshot.timestamp.delta_seconds
-            prev = current
-            if snapshot.frame != frame or abs(speed - SPEED) > TOLERANCE:
-                raise RuntimeError(f'Unexpected ego motion in frame {frame}: {speed:.3f} m/s')
-            relative, compensated = [next_frame(queue, frame) for queue in queues]
-            relative_ids = check_wall(relative, wall.id, speed, wall_distance, False)
-            compensated_ids = check_wall(compensated, wall.id, speed, wall_distance, True)
-            if not np.array_equal(relative_ids, compensated_ids):
-                raise RuntimeError(f'The two sensors hit different wall samples in frame {frame}')
+        queues = [spawn_sensor_queue(world, ego, mount, stack, compensate)
+                  for compensate in (False, True)]
+        check_motion(world, ego, queues, wall.id, wall_face_x - mount.location.x)
         print('PASS: both velocity modes agree with their expected values for all five frames.')
 
 
 def main():
+    """Connect to the requested CARLA server and run the experiment."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--host', default='127.0.0.1')
     parser.add_argument('--port', type=int, default=2000)

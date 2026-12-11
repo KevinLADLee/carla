@@ -49,12 +49,20 @@ bool AFMCWLidar::ResolveScanProfile(FActorDescription &Description)
 {
   const FString Name = UActorBlueprintFunctionLibrary::RetrieveActorAttributeToString(
       TEXT("scan_profile"), Description.Variations, TEXT("aeva"));
-  if (Name != TEXT("aeva") && Name != TEXT("fr60"))
+  const bool bUseFR60 = Name.Equals(TEXT("fr60"), ESearchCase::CaseSensitive);
+  if (!bUseFR60 && !Name.Equals(TEXT("aeva"), ESearchCase::CaseSensitive))
   {
     UE_LOG(LogCarla, Warning, TEXT("Unknown FMCW scan_profile '%s'"), *Name);
     return false;
   }
-  const bool bUseFR60 = Name == TEXT("fr60");
+  const FString Basis = UActorBlueprintFunctionLibrary::RetrieveActorAttributeToString(
+      TEXT("sampling_basis"), Description.Variations, TEXT("point_rate"));
+  if (!Basis.Equals(TEXT("point_rate"), ESearchCase::CaseSensitive) &&
+      !Basis.Equals(TEXT("angular_spacing"), ESearchCase::CaseSensitive))
+  {
+    UE_LOG(LogCarla, Warning, TEXT("Unknown FMCW sampling_basis '%s'"), *Basis);
+    return false;
+  }
   const auto &Profile = bUseFR60 ? carla::sensor::FR60LidarProfile : carla::sensor::AevaLidarProfile;
   auto Resolve = [&](const TCHAR *Id, EActorAttributeType Type, const char *Default, bool bFixed = false)
   {

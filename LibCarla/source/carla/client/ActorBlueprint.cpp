@@ -74,6 +74,10 @@ namespace client {
         GetAttribute("scan_profile").As<std::string>() == "fr60" && value != sensor::FR60LidarProfile.channels) {
       throw_exception(std::invalid_argument("The FR60 scan profile has 40 fixed lines"));
     }
+    if (_id == "sensor.lidar.fmcw" && id == "sampling_basis" &&
+        value != "point_rate" && value != "angular_spacing") {
+      throw_exception(std::invalid_argument("FMCW sampling_basis must be point_rate or angular_spacing"));
+    }
     if (_id == "sensor.lidar.fmcw" && id == "scan_profile" && ContainsAttribute(id)) {
       if (value != "aeva" && value != "fr60") {
         throw_exception(std::invalid_argument("FMCW scan_profile must be aeva or fr60"));
