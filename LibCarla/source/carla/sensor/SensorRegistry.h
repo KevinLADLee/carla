@@ -24,6 +24,7 @@
 #include "carla/sensor/s11n/OpticalFlowImageSerializer.h"
 #include "carla/sensor/s11n/IMUSerializer.h"
 #include "carla/sensor/s11n/LidarSerializer.h"
+#include "carla/sensor/s11n/FMCWLidarSerializer.h"
 #include "carla/sensor/s11n/NoopSerializer.h"
 #include "carla/sensor/s11n/ObstacleDetectionEventSerializer.h"
 #include "carla/sensor/s11n/RadarSerializer.h"
@@ -61,6 +62,7 @@ class ASemanticSegmentationCamera_WideAngleLens;
 struct FCameraGBufferUint8;
 struct FCameraGBufferFloat;
 class AHSSLidar;
+class AFMCWLidar;
 class AV2XSensor;
 class ACustomV2XSensor;
 class AVehicleStatusSensor; // Autoware
@@ -111,7 +113,8 @@ namespace sensor {
     std::pair<ASceneCaptureCamera_RayTracedLensDistance *, s11n::DistanceImageSerializer>,
     // Tag AOV: the byte layout is the one sensor.camera.instance_segmentation already
     // uses (R = label, G/B = 16-bit actor id), so it ships as a plain image.
-    std::pair<ASceneCaptureCamera_RayTracedLensInstance *, s11n::ImageSerializer>
+    std::pair<ASceneCaptureCamera_RayTracedLensInstance *, s11n::ImageSerializer>,
+    std::pair<AFMCWLidar *, s11n::FMCWLidarSerializer>
   >;
 
 } // namespace sensor
@@ -147,6 +150,7 @@ namespace sensor {
 #include "Carla/Sensor/SemanticSegmentationCamera_WideAngleLens.h"
 #include "Carla/Sensor/InstanceSegmentationCamera_WideAngleLens.h"
 #include "Carla/Sensor/HSSLidar.h"
+#include "Carla/Sensor/FMCWLidar.h"
 #include "Carla/Sensor/V2XSensor.h"
 #include "Carla/Sensor/CustomV2XSensor.h"
 #include "Carla/Autoware/Sensors/VehicleStatusSensor.h" // Autoware

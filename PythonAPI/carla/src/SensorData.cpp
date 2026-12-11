@@ -5,6 +5,7 @@
 // For a copy, see <https://opensource.org/licenses/MIT>.
 
 #include <PythonAPI.h>
+#include <carla/sensor/data/FMCWLidarMeasurement.h>
 #include <boost/python/suite/indexing/vector_indexing_suite.hpp>
 
 namespace carla {
@@ -505,6 +506,39 @@ void export_sensor_data() {
       self.at(pos) = detection;
     })
     .def(self_ns::str(self_ns::self))
+  ;
+
+  class_<csd::FMCWLidarDetection>("FMCWLidarDetection")
+    .def_readwrite("azimuth", &csd::FMCWLidarDetection::azimuth)
+    .def_readwrite("elevation", &csd::FMCWLidarDetection::elevation)
+    .def_readwrite("range", &csd::FMCWLidarDetection::range)
+    .def_readwrite("intensity", &csd::FMCWLidarDetection::intensity)
+    .def_readwrite("velocity", &csd::FMCWLidarDetection::velocity)
+    .def_readwrite("cos_inc_angle", &csd::FMCWLidarDetection::cos_inc_angle)
+    .def_readwrite("object_idx", &csd::FMCWLidarDetection::object_idx)
+    .def_readwrite("object_tag", &csd::FMCWLidarDetection::object_tag)
+    .def_readwrite("point_idx", &csd::FMCWLidarDetection::point_idx)
+    .def_readwrite("beam_idx", &csd::FMCWLidarDetection::beam_idx)
+    .add_property("valid", +[](const csd::FMCWLidarDetection &d) { return d.valid != 0u; })
+    .add_property("dynamic", +[](const csd::FMCWLidarDetection &d) { return d.dynamic != 0u; })
+  ;
+
+  class_<csd::FMCWLidarMeasurement, bases<cs::SensorData>, boost::noncopyable, std::shared_ptr<csd::FMCWLidarMeasurement>>("FMCWLidarMeasurement", no_init)
+    .add_property("horizontal_angle", &csd::FMCWLidarMeasurement::GetHorizontalAngle)
+    .add_property("channels", &csd::FMCWLidarMeasurement::GetChannelCount)
+    .add_property("beams", &csd::FMCWLidarMeasurement::GetBeamCount)
+    .add_property("raw_data", &GetRawDataAsBuffer<csd::FMCWLidarMeasurement>)
+    .def("get_point_count_channel", &csd::FMCWLidarMeasurement::GetPointsPerChannel)
+    .def("get_point_count_beam", &csd::FMCWLidarMeasurement::GetPointsPerBeam)
+    .def("save_to_disk", &SavePointCloudToDisk<csd::FMCWLidarMeasurement>, (arg("path")))
+    .def("__len__", &csd::FMCWLidarMeasurement::size)
+    .def("__iter__", iterator<csd::FMCWLidarMeasurement>())
+    .def("__getitem__", +[](const csd::FMCWLidarMeasurement &self, size_t pos) -> csd::FMCWLidarDetection {
+      return self.at(pos);
+    })
+    .def("__setitem__", +[](csd::FMCWLidarMeasurement &self, size_t pos, const csd::FMCWLidarDetection &detection) {
+      self.at(pos) = detection;
+    })
   ;
 
   class_<csd::SemanticLidarMeasurement, bases<cs::SensorData>, boost::noncopyable, std::shared_ptr<csd::SemanticLidarMeasurement>>("SemanticLidarMeasurement", no_init)

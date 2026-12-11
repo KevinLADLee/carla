@@ -9,6 +9,7 @@
 #include "Carla.h"
 #include "Carla/Game/CarlaStatics.h"
 #include "Carla/Sensor/Sensor.h"
+#include "Carla/Sensor/FMCWLidar.h"
 #include "Carla/Util/BoundingBoxCalculator.h"
 #include "Carla/Util/RandomEngine.h"
 
@@ -640,6 +641,10 @@ TPair<EActorSpawnResultStatus, FCarlaActor*> UCarlaEpisode::SpawnActorWithInfo(
     FActorDescription thisActorDescription,
     FCarlaActor::IdType DesiredId)
 {
+  if (thisActorDescription.Id == TEXT("sensor.lidar.fmcw") && !AFMCWLidar::ResolveScanProfile(thisActorDescription))
+  {
+    return MakeTuple(EActorSpawnResultStatus::InvalidDescription, nullptr);
+  }
   auto result = ActorDispatcher->SpawnActor(Transform, thisActorDescription, DesiredId);
   if (result.Key == EActorSpawnResultStatus::Success &&
       GetWorld()->GetWorldPartition() != nullptr)

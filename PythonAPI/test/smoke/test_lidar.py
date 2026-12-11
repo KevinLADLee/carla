@@ -11,6 +11,7 @@ import carla
 import time
 import math
 import numpy as np
+from contextlib import ExitStack
 from enum import Enum
 from queue import Queue
 from queue import Empty
@@ -115,6 +116,145 @@ class Sensor():
         return self.curr_det_pts
 
 class TestSyncLidar(SyncSmokeTest):
+    def test_fmcw_predropped_scan_keeps_every_slot(self):
+        """Even an empty sweep has one invalid record per (beam, pattern index)."""
+        bp = self.world.get_blueprint_library().find('sensor.lidar.fmcw')
+        bp.set_attribute('dropoff_general_rate', '1.0')
+        with ExitStack() as stack:
+            sensor = self.world.spawn_actor(bp, carla.Transform(carla.Location(z=100)))
+            stack.callback(sensor.destroy)
+            packets = Queue()
+            sensor.listen(lambda data: packets.put((data.frame, data)))
+            stack.callback(sensor.stop)
+
+            # 6 float32 fields, 2 uint32 semantic fields, then the scan indices and flags.
+            indices = np.dtype({'names': ['point', 'beam', 'valid'],
+                                'formats': ['<u4', 'u1', 'u1'], 'offsets': [32, 36, 37], 'itemsize': 39})
+            per_beam = 16 * 3072
+            for _ in range(2):
+                _, packet = wait_for_frame(self, packets, self.world.tick())
+                self.assertEqual((packet.channels, packet.beams), (64, 4))
+                self.assertEqual(packet.get_point_count_channel(), 4 * per_beam // 64)
+                self.assertEqual(packet.get_point_count_beam(), per_beam)
+                self.assertEqual(len(packet), 4 * per_beam)
+                slots = np.frombuffer(packet.raw_data, dtype=indices)
+                self.assertEqual(len(slots), len(packet))
+                self.assertFalse(np.any(slots['valid']))
+                self.assertTrue(np.all(slots['point'] < per_beam))
+                keys = slots['beam'].astype(np.uint32) * per_beam + slots['point']
+                np.testing.assert_array_equal(np.sort(keys), np.arange(len(packet), dtype=np.uint32))
+
+    def test_fmcw_profile_switch(self):
+        """The sole FMCW blueprint exposes effective preset values before and after spawning."""
+        library = self.world.get_blueprint_library()
+        self.assertEqual([bp.id for bp in library.filter('sensor.lidar.fmcw*')], ['sensor.lidar.fmcw'])
+        bp = library.find('sensor.lidar.fmcw')
+        profile = bp.get_attribute('scan_profile')
+        self.assertEqual(profile.as_str(), 'aeva')
+        self.assertEqual(list(profile.recommended_values), ['aeva', 'fr60'])
+        for name, channels, distance, tick in [(None, 64, 200, 0), ('fr60', 40, 60, 0.1), ('aeva', 64, 200, 0)]:
+            if name:
+                bp.set_attribute('scan_profile', name)
+            self.assertEqual(bp.get_attribute('channels').as_int(), channels)
+            self.assertAlmostEqual(bp.get_attribute('range').as_float(), distance)
+            self.assertAlmostEqual(bp.get_attribute('sensor_tick').as_float(), tick)
+            sensor = self.world.spawn_actor(bp, carla.Transform(carla.Location(z=100)))
+            try:
+                self.assertEqual(sensor.attributes['scan_profile'], name or 'aeva')
+                self.assertEqual(int(sensor.attributes['channels']), channels)
+                self.assertAlmostEqual(float(sensor.attributes['range']), distance)
+                self.assertAlmostEqual(float(sensor.attributes['sensor_tick']), tick)
+            finally:
+                sensor.destroy()
+            bp.set_attribute('range', '35')
+            bp.set_attribute('sensor_tick', '0.2')
+        with self.assertRaises(ValueError):
+            bp.set_attribute('scan_profile', 'unknown')
+        self.assertEqual(bp.get_attribute('scan_profile').as_str(), 'aeva')
+        # Blueprint copies returned by the library keep the default profile.
+        self.assertEqual(library.find(bp.id).get_attribute('range').as_float(), 200.0)
+
+    def test_fr60_sampling_grid_and_cadence(self):
+        """Check the manual-based layouts and 10 Hz timing in the emitted packets."""
+        bp = self.world.get_blueprint_library().find('sensor.lidar.fmcw')
+        bp.set_attribute('scan_profile', 'fr60')
+        self.assertEqual(bp.get_attribute('sampling_basis').as_str(), 'point_rate')
+        self.assertAlmostEqual(bp.get_attribute('range').as_float(), 60.0)
+        self.assertAlmostEqual(bp.get_attribute('sensor_tick').as_float(), 0.1)
+        bp.set_attribute('dropoff_general_rate', '1.0')
+        pose = carla.Transform(carla.Location(z=100))
+        grid_dtype = np.dtype({'names': ['az', 'el', 'point', 'beam', 'valid'],
+                               'formats': ['<f4', '<f4', '<u4', 'u1', 'u1'],
+                               'offsets': [0, 4, 32, 36, 37], 'itemsize': 39})
+        for basis, columns, step in [('point_rate', 800, 110.0 / 800), ('angular_spacing', 734, 0.15)]:
+            with self.subTest(basis=basis), ExitStack() as stack:
+                if basis == 'angular_spacing':
+                    bp.set_attribute('sampling_basis', basis)
+                sensor = self.world.spawn_actor(bp, pose)
+                stack.callback(sensor.destroy)
+                packets = Queue()
+                sensor.listen(packets.put)
+                stack.callback(sensor.stop)
+                for _ in range(14):
+                    self.world.tick()
+                # UE ticks the newly spawned actor once before its interval settles.
+                packets.get(timeout=10)
+                packet = packets.get(timeout=10)
+                for _ in range(3):
+                    following = packets.get(timeout=10)
+                    self.assertEqual(following.frame - packet.frame, 2)
+                    self.assertAlmostEqual(following.timestamp - packet.timestamp, 0.1, places=5)
+                    packet = following
+                self.assertEqual((packet.channels, packet.beams), (40, 40))
+                self.assertEqual(packet.get_point_count_channel(), columns)
+                self.assertEqual(packet.get_point_count_beam(), columns)
+                self.assertEqual(len(packet), 40 * columns)
+                grid = np.frombuffer(packet.raw_data, dtype=grid_dtype).reshape(40, columns)
+                np.testing.assert_array_equal(grid['beam'], np.broadcast_to(np.arange(40)[:, None], grid.shape))
+                np.testing.assert_array_equal(grid['point'], np.tile(np.arange(columns), (40, 1)))
+                azimuths = (np.arange(columns) - (columns - 1) / 2) * step
+                elevations = ((np.arange(40) - 19.5) * 1.5)[:, None]
+                np.testing.assert_allclose(grid['az'], np.broadcast_to(azimuths, grid.shape), rtol=0, atol=3e-6)
+                np.testing.assert_allclose(grid['el'], np.broadcast_to(elevations, grid.shape))
+                self.assertFalse(np.any(grid['valid']))
+
+    def test_fr60_detection_range(self):
+        """The closest blocking surface must lie inside the preset's detection range."""
+        library = self.world.get_blueprint_library()
+        cube = library.find('static.prop.mesh')
+        cube.set_attribute('mesh_path', '/Engine/BasicShapes/Cube.Cube')
+        cube.set_attribute('scale', '8')
+        wall_pose = carla.Transform(carla.Location(z=1000))
+        bp = library.find('sensor.lidar.fmcw')
+        bp.set_attribute('scan_profile', 'fr60')
+        bp.set_attribute('sensor_tick', '0.0')
+        bp.set_attribute('dropoff_general_rate', '0.0')
+        bp.set_attribute('dropoff_zero_intensity', '0.0')
+        with ExitStack() as stack:
+            wall = self.world.spawn_actor(cube, wall_pose)
+            stack.callback(wall.destroy)
+            self.world.tick()
+            face_x = wall_pose.location.x - wall.bounding_box.extent.x
+            cases = [(0.05, None, False), (0.2, None, True), (59.0, None, True),
+                     (61.0, None, False), (61.0, 70, True)]
+            for distance, range_override, expected in cases:
+                with self.subTest(distance=distance, range_override=range_override), ExitStack() as sensor_stack:
+                    if range_override is not None:
+                        bp.set_attribute('range', str(range_override))
+                    pose = carla.Transform(carla.Location(x=face_x - distance, z=wall_pose.location.z))
+                    sensor = self.world.spawn_actor(bp, pose)
+                    sensor_stack.callback(sensor.destroy)
+                    packets = Queue()
+                    sensor.listen(lambda data: packets.put((data.frame, data)))
+                    sensor_stack.callback(sensor.stop)
+                    _, packet = wait_for_frame(self, packets, self.world.tick())
+                    # Row 20, column 400, is within one degree of straight ahead.
+                    ray = packet[20 * 800 + 400]
+                    self.assertEqual(ray.valid, expected)
+                    if expected:
+                        self.assertEqual(ray.object_idx, wall.id)
+                        self.assertAlmostEqual(ray.range, distance, delta=0.02)
+
     def test_lidar_point_count(self):
         print("TestSyncLidar.test_lidar_point_count")
         sensors = []

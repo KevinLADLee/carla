@@ -8,6 +8,7 @@
 
 #include "carla/Exception.h"
 #include "carla/StringUtil.h"
+#include "carla/sensor/FMCWLidarProfile.h"
 
 #include <algorithm>
 
@@ -27,6 +28,27 @@ namespace client {
     : _uid(definition.uid),
       _id(std::move(definition.id)) {
     StringUtil::Split(_tags, definition.tags, ",");
+    // The wire default -1 also lets clients without profile support defer to
+    // the server. Present concrete defaults and choices in the blueprint API.
+    if (_id == "sensor.lidar.fmcw") {
+      const auto &aeva = sensor::AevaLidarProfile;
+      const auto &fr60 = sensor::FR60LidarProfile;
+      for (auto &attr : definition.attributes) {
+        if (attr.value != "-1") {
+          continue;
+        }
+        if (attr.id == "range") {
+          attr.recommended_values = {aeva.range, fr60.range};
+        } else if (attr.id == "sensor_tick") {
+          attr.recommended_values = {aeva.sensor_tick, fr60.sensor_tick};
+        } else if (attr.id == "channels") {
+          attr.recommended_values = {aeva.channels, fr60.channels};
+        } else {
+          continue;
+        }
+        attr.value = attr.recommended_values.front();
+      }
+    }
     FillMap(_attributes, definition.attributes);
   }
 
@@ -48,6 +70,19 @@ namespace client {
   }
 
   void ActorBlueprint::SetAttribute(const std::string &id, std::string value) {
+    if (_id == "sensor.lidar.fmcw" && ContainsAttribute("scan_profile") && id == "channels" &&
+        GetAttribute("scan_profile").As<std::string>() == "fr60" && value != sensor::FR60LidarProfile.channels) {
+      throw_exception(std::invalid_argument("The FR60 scan profile has 40 fixed lines"));
+    }
+    if (_id == "sensor.lidar.fmcw" && id == "scan_profile" && ContainsAttribute(id)) {
+      if (value != "aeva" && value != "fr60") {
+        throw_exception(std::invalid_argument("FMCW scan_profile must be aeva or fr60"));
+      }
+      const auto &profile = value == "fr60" ? sensor::FR60LidarProfile : sensor::AevaLidarProfile;
+      _attributes.at("channels").Set(profile.channels);
+      _attributes.at("range").Set(profile.range);
+      _attributes.at("sensor_tick").Set(profile.sensor_tick);
+    }
     const_cast<ActorAttribute &>(GetAttribute(id)).Set(std::move(value));
   }
 

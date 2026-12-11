@@ -70,6 +70,10 @@ struct CARLA_API FLidarDescription
   UPROPERTY(EditAnywhere)
   float NoiseStdDev = 0.0f;
 
+  /// Report the target's world velocity projected onto the FMCW ray.
+  UPROPERTY(EditAnywhere)
+  bool bMotionCompensate = false;
+
   /// Horizontal resolution of the lidar, in degrees.
   UPROPERTY(EditAnywhere)
   float HorizontalResolution = 0.1f;

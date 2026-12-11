@@ -295,13 +295,13 @@ static void AddRecommendedValuesForSensorRoleNames(FActorDefinition &Definition)
   AddRecommendedValuesForActorRoleName(Definition, {TEXT("front"), TEXT("back"), TEXT("left"), TEXT("right"), TEXT("front_left"), TEXT("front_right"), TEXT("back_left"), TEXT("back_right")});
 }
 
-static void AddVariationsForSensor(FActorDefinition &Def)
+static void AddVariationsForSensor(FActorDefinition &Def, const TCHAR *DefaultTick = TEXT("0.0"))
 {
   FActorVariation Tick;
 
   Tick.Id = TEXT("sensor_tick");
   Tick.Type = EActorAttributeType::Float;
-  Tick.RecommendedValues = {TEXT("0.0")};
+  Tick.RecommendedValues = {DefaultTick};
   Tick.bRestrictToRecommended = false;
 
   Def.Variations.Emplace(Tick);
@@ -1504,7 +1504,7 @@ void UActorBlueprintFunctionLibrary::MakeLidarDefinition(
 {
   FillIdAndTags(Definition, TEXT("sensor"), TEXT("lidar"), Id);
   AddRecommendedValuesForSensorRoleNames(Definition);
-  AddVariationsForSensor(Definition);
+  AddVariationsForSensor(Definition, Id == TEXT("fmcw") ? TEXT("-1") : TEXT("0.0"));
   // Number of channels.
   FActorVariation Channels;
   Channels.Id = TEXT("channels");
@@ -1608,6 +1608,29 @@ void UActorBlueprintFunctionLibrary::MakeLidarDefinition(
                                   AzimuthDirection,
                                   AzimuthRangeStart,
                                   AzimuthRangeEnd});
+  }
+  else if (Id == "fmcw")
+  {
+    FActorVariation MotionCompensate;
+    MotionCompensate.Id = TEXT("motion_compensate");
+    MotionCompensate.Type = EActorAttributeType::Bool;
+    MotionCompensate.RecommendedValues = {TEXT("false")};
+    FActorVariation Profile;
+    Profile.Id = TEXT("scan_profile");
+    Profile.Type = EActorAttributeType::String;
+    Profile.RecommendedValues = {TEXT("aeva"), TEXT("fr60")};
+    Profile.bRestrictToRecommended = true;
+    FActorVariation Sampling;
+    Sampling.Id = TEXT("sampling_basis");
+    Sampling.Type = EActorAttributeType::String;
+    Sampling.RecommendedValues = {TEXT("point_rate"), TEXT("angular_spacing")};
+    Sampling.bRestrictToRecommended = true;
+    Definition.Variations.Append({Profile, Sampling});
+    // A client that sends all blueprint attributes can still request profile defaults.
+    Channels.RecommendedValues = {TEXT("-1")};
+    Range.RecommendedValues = {TEXT("-1")};
+    Definition.Variations.Append({Channels, Range, AtmospAttenRate, NoiseSeed,
+        DropOffGenRate, DropOffIntensityLimit, DropOffAtZeroIntensity, StdDevLidar, MotionCompensate});
   }
   else if (Id == "hss_lidar")
   {
@@ -2594,6 +2617,8 @@ void UActorBlueprintFunctionLibrary::SetLidar(
   constexpr float TO_CENTIMETERS = 1e2;
   Lidar.Channels =
       RetrieveActorAttributeToInt("channels", Description.Variations, Lidar.Channels);
+  Lidar.bMotionCompensate =
+      RetrieveActorAttributeToBool("motion_compensate", Description.Variations, Lidar.bMotionCompensate);
   Lidar.Range =
       RetrieveActorAttributeToFloat("range", Description.Variations, 10.0f) * TO_CENTIMETERS;
   Lidar.PointsPerSecond =

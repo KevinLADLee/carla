@@ -21,6 +21,7 @@ Every sensor CARLA ships, what it returns and what it is configured with.
 | `sensor.lidar.ray_cast` | [carla.LidarMeasurement](python_api.md#carla.LidarMeasurement) | [LIDAR sensor](#lidar-sensor) |
 | `sensor.lidar.ray_cast_semantic` | [carla.SemanticLidarMeasurement](python_api.md#carla.SemanticLidarMeasurement) | [Semantic LIDAR sensor](#semantic-lidar-sensor) |
 | `sensor.lidar.hss_lidar` | [carla.LidarMeasurement](python_api.md#carla.LidarMeasurement) | [Hybrid Solid-State LiDAR sensor](#hybrid-solid-state-lidar-sensor) |
+| `sensor.lidar.fmcw` | [carla.FMCWLidarMeasurement](python_api.md#carla.FMCWLidarMeasurement) | [FMCW LiDAR sensor](#fmcw-lidar-sensor) |
 | `sensor.other.radar` | [carla.RadarMeasurement](python_api.md#carla.RadarMeasurement) | [Radar sensor](#radar-sensor) |
 | `sensor.other.gnss` | [carla.GnssMeasurement](python_api.md#carla.GnssMeasurement) | [GNSS sensor](#gnss-sensor) |
 | `sensor.other.imu` | [carla.IMUMeasurement](python_api.md#carla.IMUMeasurement) | [IMU sensor](#imu-sensor) |
@@ -47,6 +48,7 @@ Every sensor takes a `sensor_tick` attribute, the simulation seconds between cap
 - [__Lane invasion detector__](#lane-invasion-detector)
 - [__LIDAR sensor__](#lidar-sensor)
 - [__Hybrid Solid-State LiDAR sensor__](#hybrid-solid-state-lidar-sensor)
+- [__FMCW LiDAR sensor__](#fmcw-lidar-sensor)
 - [__Obstacle detector__](#obstacle-detector)
 - [__Radar sensor__](#radar-sensor)
 - [__RGB camera__](#rgb-camera)
@@ -356,6 +358,35 @@ The rotation of the LIDAR can be tuned to cover a specific angle on every simula
 
 
 <br>
+
+---
+## FMCW LiDAR sensor
+
+`sensor.lidar.fmcw` casts a complete fixed scan per sensor tick. Each valid point carries a signed radial velocity in m/s. The simulator projects the hit actor's linear velocity relative to the sensor onto the direction from the sensor to the hit. Positive values mean increasing separation. Set `motion_compensate` to true to project the actor's world velocity instead. For example, a sensor moving straight towards a stationary wall at 10 m/s measures approximately −10 m/s near the centre of its scan, or 0 m/s with compensation. On the first sensor tick the ego velocity estimate starts at zero. This point-level model uses actor motion and geometry. It does not simulate optical waveforms or local surface velocities from spinning parts.
+
+The default `scan_profile=aeva` uses the [Aeva scan pattern](https://github.com/aevainc/carla-aeva/blob/7c9a95a960c70de1c0edd1fba8ec615711fff52d/ScanPatterns.yaml) with four beams, 16 elevation steps per beam and a horizontal field of view from −72° to +72°. `channels` is the number of parallel ray groups (default 64, supported range 1–3051). The nominal 3051 positions per line are rounded to the nearest multiple of the channel count. The default scan has 196,608 slots. Range defaults to 200 m. The noise seed, range noise, atmospheric attenuation and drop-off attributes follow the [ray-cast LiDAR](#lidar-sensor). Motion compensation defaults to false.
+
+The Python callback receives a [carla.FMCWLidarMeasurement](python_api.md#carla.FMCWLidarMeasurement). Check `point.valid` before using a return. Missed and dropped rays retain their slots. The packed 39-byte records contain six float32 values (azimuth and elevation in degrees, range in metres, intensity, velocity, incidence cosine), three uint32 values (actor ID, semantic tag, index in beam) and three bytes (beam index, valid flag, dynamic flag). Run `python3 PythonAPI/examples/fmcw_lidar_wall.py --port 3654` from the source tree against a dedicated server to compare both readings on the same wall.
+
+#### LightIC FR60 scan preset
+
+Set `scan_profile=fr60` on `sensor.lidar.fmcw` for a nominal LightIC FR60 scan. It uses the same Doppler measurement, noise and drop-off attributes, and 39-byte point records as the Aeva preset above. The FR60 user manual v1.2, section 1.4, specifies a 110° horizontal by 60° vertical field of view, 40 lines, 1.5° vertical and 0.15° horizontal resolution, 10 Hz, single return, 320,000 points/s and a 0.1–60 m detection range. Selecting the profile sets `channels=40`, `range=60` m and `sensor_tick=0.1` s. Selecting `aeva` restores 64 parallel channels, 200 m range and a sensor tick of 0 (every simulation step). Select the profile before setting a custom range or tick. FR60 always has 40 lines. The `sampling_basis` attribute applies only to FR60. The first blocking hit below 0.1 m leaves its slot invalid. Use a simulation step that divides 0.1 s to reproduce the nominal cadence. The interval after the first packet can differ while Unreal starts the sensor tick.
+
+The preset approximates the scan with 40 uniformly spaced rows centred on the forward axis. Their centres run from −29.25° to +29.25°. Each row is one logical beam and parallel channel. `beam_idx` increases from bottom to top and `point_idx` from left to right. The manual's nominal point rate and angular resolution imply different counts on a uniform grid. Select which to reproduce with `sampling_basis`.
+
+| Sampling basis | Angular step in the simulation | Slots per row | Slots per frame | Slots/s at 10 Hz |
+| --- | ---: | ---: | ---: | ---: |
+| `point_rate` (default) | 0.1375° | 800 | 32,000 | 320,000 |
+| `angular_spacing` | 0.15° | 734 | 29,360 | 293,600 |
+
+These counts include misses. Both modes cast the entire frame at one simulated instant. Row angles, beam IDs and firing order are synthetic. The preset does not model unit-specific calibration, material-dependent sensitivity or the hardware's velocity error.
+
+```python
+bp = world.get_blueprint_library().find('sensor.lidar.fmcw')
+bp.set_attribute('scan_profile', 'fr60')
+bp.set_attribute('sampling_basis', 'angular_spacing')  # optional
+sensor = world.spawn_actor(bp, transform)
+```
 
 ---
 ## Hybrid Solid-State LiDAR sensor

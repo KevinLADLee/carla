@@ -91,7 +91,7 @@ namespace multigpu {
     /// Ray-cast lidars: where this tick's sweep starts (radians).
     std::optional<float> lidar_horizontal_angle;
     std::optional<ImuHistory> imu_history;
-    /// Radar: its previous location (world, cm), for its own velocity.
+    /// Doppler sensors (radar and FMCW lidar): previous world location in cm.
     std::optional<std::array<double, 3>> radar_previous_location;
     /// IMU: its rotation relative to its parent (x, y, z, w), which turns the
     /// parent's angular velocity into the gyroscope's. A mirror is attached

@@ -1085,6 +1085,76 @@ Parses the EnvironmentObject to a string and shows them in command line.
 
 ---
 
+## carla.FMCWLidarDetection<a name="carla.FMCWLidarDetection"></a>
+A single ray of an FMCW LiDAR scan.  
+
+### Instance Variables
+- <a name="carla.FMCWLidarDetection.azimuth"></a>**<font color="#f8805a">azimuth</font>** (_float<small> - degrees</small>_)  
+Horizontal angle relative to the sensor's forward direction, positive towards its right.  
+- <a name="carla.FMCWLidarDetection.elevation"></a>**<font color="#f8805a">elevation</font>** (_float<small> - degrees</small>_)  
+Vertical angle relative to the sensor, positive upwards.  
+- <a name="carla.FMCWLidarDetection.range"></a>**<font color="#f8805a">range</font>** (_float<small> - meters</small>_)  
+Distance to the hit, including any configured range noise.  
+- <a name="carla.FMCWLidarDetection.intensity"></a>**<font color="#f8805a">intensity</font>** (_float_)  
+Return intensity after atmospheric attenuation.  
+- <a name="carla.FMCWLidarDetection.velocity"></a>**<font color="#f8805a">velocity</font>** (_float<small> - m/s</small>_)  
+Radial velocity along the outward ray. Positive values indicate motion away along the ray in the selected reference frame.  
+- <a name="carla.FMCWLidarDetection.cos_inc_angle"></a>**<font color="#f8805a">cos_inc_angle</font>** (_float_)  
+Cosine of the incidence angle.  
+- <a name="carla.FMCWLidarDetection.object_idx"></a>**<font color="#f8805a">object_idx</font>** (_int_)  
+Hit actor ID, or zero for an unregistered object.  
+- <a name="carla.FMCWLidarDetection.object_tag"></a>**<font color="#f8805a">object_tag</font>** (_int_)  
+Semantic label of the hit component.  
+- <a name="carla.FMCWLidarDetection.point_idx"></a>**<font color="#f8805a">point_idx</font>** (_int_)  
+Zero-based position in the scan of this beam.  
+- <a name="carla.FMCWLidarDetection.beam_idx"></a>**<font color="#f8805a">beam_idx</font>** (_int_)  
+Zero-based index of the laser beam.  
+- <a name="carla.FMCWLidarDetection.valid"></a>**<font color="#f8805a">valid</font>** (_bool_)  
+True for a blocking return retained after drop-off.  
+- <a name="carla.FMCWLidarDetection.dynamic"></a>**<font color="#f8805a">dynamic</font>** (_bool_)  
+True if the hit actor's world speed exceeds 0.005 m/s.  
+
+---
+
+## carla.FMCWLidarMeasurement<a name="carla.FMCWLidarMeasurement"></a>
+<small style="display:block;margin-top:-20px;">Inherited from _[carla.SensorData](#carla.SensorData)_</small></br>
+One complete scan from the [FMCW LiDAR](ref_sensors.md#fmcw-lidar-sensor), including invalid ray slots.  
+
+### Instance Variables
+- <a name="carla.FMCWLidarMeasurement.beams"></a>**<font color="#f8805a">beams</font>** (_int_)  
+Number of laser beams.  
+- <a name="carla.FMCWLidarMeasurement.channels"></a>**<font color="#f8805a">channels</font>** (_int_)  
+Number of parallel ray groups.  
+- <a name="carla.FMCWLidarMeasurement.horizontal_angle"></a>**<font color="#f8805a">horizontal_angle</font>** (_float<small> - radians</small>_)  
+Zero for this fixed field of view.  
+- <a name="carla.FMCWLidarMeasurement.raw_data"></a>**<font color="#f8805a">raw_data</font>** (_memoryview_)  
+Packed 39-byte polar detections in channel, beam and point order.  
+
+### Methods
+- <a name="carla.FMCWLidarMeasurement.save_to_disk"></a>**<font color="#7fb800">save_to_disk</font>**(<font color="#00a6ed">**self**</font>, <font color="#00a6ed">**path**</font>)  
+Saves the polar detections to a PLY file.  
+    - **Parameters:**
+        - `path` (_str_)  
+
+##### Getters
+- <a name="carla.FMCWLidarMeasurement.get_point_count_beam"></a>**<font color="#7fb800">get_point_count_beam</font>**(<font color="#00a6ed">**self**</font>)  
+Number of slots per beam, including misses and dropped rays.  
+    - **Return:** _int_  
+- <a name="carla.FMCWLidarMeasurement.get_point_count_channel"></a>**<font color="#7fb800">get_point_count_channel</font>**(<font color="#00a6ed">**self**</font>)  
+Number of slots per parallel ray group, including misses and dropped rays.  
+    - **Return:** _int_  
+
+##### Dunder methods
+- <a name="carla.FMCWLidarMeasurement.__getitem__"></a>**<font color="#7fb800">\__getitem__</font>**(<font color="#00a6ed">**self**</font>, <font color="#00a6ed">**pos**=int</font>)  
+    - **Return:** _[carla.FMCWLidarDetection](#carla.FMCWLidarDetection)_  
+- <a name="carla.FMCWLidarMeasurement.__iter__"></a>**<font color="#7fb800">\__iter__</font>**(<font color="#00a6ed">**self**</font>)  
+Iterates over detection slots.  
+- <a name="carla.FMCWLidarMeasurement.__len__"></a>**<font color="#7fb800">\__len__</font>**(<font color="#00a6ed">**self**</font>)  
+Total number of slots in this measurement.  
+- <a name="carla.FMCWLidarMeasurement.__setitem__"></a>**<font color="#7fb800">\__setitem__</font>**(<font color="#00a6ed">**self**</font>, <font color="#00a6ed">**pos**=int</font>, <font color="#00a6ed">**detection**=[carla.FMCWLidarDetection](#carla.FMCWLidarDetection)</font>)  
+
+---
+
 ## carla.FakeImage<a name="carla.FakeImage"></a>
 Colour-coded visualization of an optical flow field, returned by [carla.OpticalFlowImage.get_color_coded_flow](#carla.OpticalFlowImage.get_color_coded_flow)(). It is not a [carla.SensorData](#carla.SensorData), so it carries no frame or timestamp.  
 

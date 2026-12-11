@@ -339,6 +339,96 @@
     - def_name: __str__
     # --------------------------------------
 
+  - class_name: FMCWLidarMeasurement
+    parent: carla.SensorData
+    doc: >
+      One complete scan from the [FMCW LiDAR](ref_sensors.md#fmcw-lidar-sensor), including invalid ray slots.
+    instance_variables:
+    - var_name: beams
+      type: int
+      doc: Number of laser beams.
+    - var_name: channels
+      type: int
+      doc: Number of parallel ray groups.
+    - var_name: horizontal_angle
+      type: float
+      var_units: radians
+      doc: Zero for this fixed field of view.
+    - var_name: raw_data
+      type: memoryview
+      doc: Packed 39-byte polar detections in channel, beam and point order.
+    methods:
+    - def_name: get_point_count_beam
+      return: int
+      doc: Number of slots per beam, including misses and dropped rays.
+    - def_name: get_point_count_channel
+      return: int
+      doc: Number of slots per parallel ray group, including misses and dropped rays.
+    - def_name: save_to_disk
+      params:
+      - param_name: path
+        type: str
+      doc: Saves the polar detections to a PLY file.
+    - def_name: __getitem__
+      params:
+      - param_name: pos
+        type: int
+      return: carla.FMCWLidarDetection
+    - def_name: __setitem__
+      params:
+      - param_name: pos
+        type: int
+      - param_name: detection
+        type: carla.FMCWLidarDetection
+    - def_name: __iter__
+      doc: Iterates over detection slots.
+    - def_name: __len__
+      doc: Total number of slots in this measurement.
+
+  - class_name: FMCWLidarDetection
+    doc: A single ray of an FMCW LiDAR scan.
+    instance_variables:
+    - var_name: azimuth
+      type: float
+      var_units: degrees
+      doc: Horizontal angle relative to the sensor's forward direction, positive towards its right.
+    - var_name: elevation
+      type: float
+      var_units: degrees
+      doc: Vertical angle relative to the sensor, positive upwards.
+    - var_name: range
+      type: float
+      var_units: meters
+      doc: Distance to the hit, including any configured range noise.
+    - var_name: intensity
+      type: float
+      doc: Return intensity after atmospheric attenuation.
+    - var_name: velocity
+      type: float
+      var_units: m/s
+      doc: Radial velocity along the outward ray. Positive values indicate motion away along the ray in the selected reference frame.
+    - var_name: cos_inc_angle
+      type: float
+      doc: Cosine of the incidence angle.
+    - var_name: object_idx
+      type: int
+      doc: Hit actor ID, or zero for an unregistered object.
+    - var_name: object_tag
+      type: int
+      doc: Semantic label of the hit component.
+    - var_name: point_idx
+      type: int
+      doc: Zero-based position in the scan of this beam.
+    - var_name: beam_idx
+      type: int
+      doc: Zero-based index of the laser beam.
+    - var_name: valid
+      type: bool
+      doc: True for a blocking return retained after drop-off.
+    - var_name: dynamic
+      type: bool
+      doc: True if the hit actor's world speed exceeds 0.005 m/s.
+
   - class_name: SemanticLidarMeasurement
     parent: carla.SensorData
     # - DESCRIPTION ------------------------

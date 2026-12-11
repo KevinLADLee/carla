@@ -13,7 +13,7 @@ for blueprint in blueprints:
 - [Vehicles](#vehicles) (25 blueprints)
 - [Pedestrians](#pedestrians) (38 blueprints)
 - [Controllers](#controllers) (1 blueprints)
-- [Sensors](#sensors) (28 blueprints)
+- [Sensors](#sensors) (29 blueprints)
 - [Props](#props) (84 blueprints)
 - [Util](#util) (1 blueprints)
 
@@ -1593,6 +1593,28 @@ Sensors attachable to an actor. Each one is documented in [Sensors reference](re
 | `show_only_actor_ids` | String | `""` | `` | yes |
 | `show_only_tags` | String | `""` | `` | yes |
 | `theta_max_deg` | Float | `0` | `0.0` | yes |
+
+### sensor.lidar.fmcw
+
+| Attribute | Type | Default | Values | Modifiable |
+| --- | --- | --- | --- | --- |
+| `atmosphere_attenuation_rate` | Float | `0.004` | `0.004` | yes |
+| `channels` | Int | `64` | `64`, `40` | yes |
+| `dropoff_general_rate` | Float | `0.45` | `0.45` | yes |
+| `dropoff_intensity_limit` | Float | `0.8` | `0.8` | yes |
+| `dropoff_zero_intensity` | Float | `0.4` | `0.4` | yes |
+| `motion_compensate` | Bool | `false` | `false` | yes |
+| `noise_seed` | Int | `0` | `0` | yes |
+| `noise_stddev` | Float | `0` | `0.0` | yes |
+| `range` | Float | `200` | `200.0`, `60.0` | yes |
+| `role_name` | String | `front` | `front`, `back`, `left`, `right`, `front_left`, `front_right`, `back_left`, `back_right` | yes |
+| `ros_frame_id` | String | `""` | `` | yes |
+| `ros_name` | String | `sensor.lidar.fmcw` | `sensor.lidar.fmcw` | yes |
+| `ros_publish_tf` | Bool | `true` | `true` | yes |
+| `ros_topic_name` | String | `sensor.lidar.fmcw` | `sensor.lidar.fmcw` | yes |
+| `sampling_basis` | String | `point_rate` | `point_rate`, `angular_spacing` | yes |
+| `scan_profile` | String | `aeva` | `aeva`, `fr60` | yes |
+| `sensor_tick` | Float | `0` | `0.0`, `0.1` | yes |
 
 ### sensor.lidar.hss_lidar
 
